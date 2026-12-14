@@ -5,6 +5,7 @@ services:
     build:
       dockerfile: Dockerfile
       context: docker-amneziawg
+    entrypoint: ["/bin/sh", "/usr/local/bin/awg-entrypoint.sh"]
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
@@ -20,6 +21,7 @@ services:
     volumes:
       - ./local:/config
       - ./awg-watchdog.sh:/custom-services.d/awg-watchdog:ro
+      - ./awg-entrypoint.sh:/usr/local/bin/awg-entrypoint.sh:ro
     ports:
       - "127.0.0.1:3128:3128"
       - "127.0.0.1:1080:1080"
@@ -28,7 +30,7 @@ services:
       - 8.8.8.8
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "ip -4 route get 1.1.1.1 | grep -q ' dev wg0 ' && wget -q -T 8 -O /dev/null http://ifconfig.co"]
+      test: ["CMD-SHELL", "iptables -C OUTPUT -j AWG_EGRESS && ip -4 route get 1.1.1.1 | grep -q ' dev wg0 ' && curl --noproxy '*' -fsS -m 8 -o /dev/null http://1.1.1.1/"]
       interval: 5m
       timeout: 10s
       retries: 3
@@ -39,9 +41,15 @@ services:
     image: squid:1.0
     container_name: squid
     network_mode: service:awg-client
+    cap_drop:
+      - NET_RAW
+      - NET_ADMIN
+    volumes:
+      - ./proxy-resolv.conf:/etc/resolv.conf:ro
+    entrypoint: ["/bin/sh", "-c", "while ! grep -q 'wg0:' /proc/net/dev; do sleep 1; done; rm -f /run/squid.pid; exec squid -N"]
     depends_on:
       awg-client:
-        condition: service_started
+        condition: service_healthy
     build:
       dockerfile: Dockerfile
       context: squid-build

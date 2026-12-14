@@ -15,7 +15,7 @@ Both proxies are intentionally published on localhost only:
 - HTTP: `http://127.0.0.1:3128`
 - SOCKS5: `socks5://127.0.0.1:1080`
 
-Dante starts only after the AmneziaWG healthcheck succeeds, because its configuration uses the `wg0` interface.
+Both proxies wait for the AmneziaWG healthcheck on Compose startup and for the wg0 interface before launching. The VPN entrypoint installs a permanent egress firewall before creating wg0.
 
 ## Prerequisites
 
@@ -127,19 +127,37 @@ On Docker 29, also check the firewall backend if published ports behave differen
 docker info --format '{{.FirewallBackend}}'
 ```
 
-## Automatic tunnel recovery
+## Egress protection and automatic recovery
 
-The AmneziaWG container runs a supervised watchdog separately from the Docker
-healthcheck. Every 30 seconds it checks the route and latest handshake locally.
-If no handshake is newer than 180 seconds, it probes 1.1.1.1 via wg0 using
-one ICMP echo request. After three consecutive failed checks, it cycles wg0
-down/up without restarting the container or proxies. It checks recovery after
-30 seconds and waits at least 60 seconds before further checks. A temporary
-IPv4 OUTPUT firewall guard blocks non-tunnel output during the link transition;
-if the route cannot be restored, the guard remains in place. IPv6 is disabled
-by the existing Compose configuration. This guard is not a general VPN kill switch.
+This stack is intended for a single IPv4 full-tunnel client, with
+`AllowedIPs = 0.0.0.0/0`, standard awg-quick automatic routing, a numeric
+IPv4 Endpoint in `local/wg_confs/wg0.conf`, and Docker's eth0 interface.
+Do not use custom firewall hooks that override its rules. IPv6 remains disabled.
 
-To test after updating the checkout:
+The VPN entrypoint installs an OUTPUT firewall before /init. It allows wg0,
+local loopback (except Docker's embedded DNS), marked UDP to the configured
+VPN endpoint, and established reply-direction TCP packets from the two
+proxy listener ports. All other IPv4 output is rejected. Proxy containers
+cannot set socket marks (NET_RAW and NET_ADMIN are dropped). Their resolver
+file specifies 1.1.1.1 and 8.8.8.8 directly instead of Docker's embedded
+resolver; these requests must also pass through wg0. Client-side DNS
+(e.g. curl socks5 rather than socks5h) is outside this protection.
+
+The firewall remains active throughout recovery; it is not controlled by the
+watchdog. A lost VPN default route is repaired immediately on detection using
+the current fwmark as the table number. If the handshake is stale (180s), or
+at least five minutes have passed since the previous probe, the watchdog
+sends one ICMP echo via wg0. After three failed checks it cycles the link and
+restores the route before testing again. Attempts are rate-limited. The
+Docker healthcheck checks the route and HTTP egress every five minutes.
+Missing wg0 or missing policy rules are logged, not recreated blindly;
+the guard stays active. A VPN server change requires updating the config
+and recreating the stack. A blocked ICMP target can cause false recoveries.
+
+### Verification (disruptive; run on the test stack)
+
+Recreate all three containers to ensure the new guard is installed before
+proxies start:
 
 ```sh
 docker compose down
@@ -147,14 +165,18 @@ docker compose up -d --build
 docker compose logs -f awg-client
 ```
 
-Check normal proxy operation, then reproduce the sleep/resume failure. Expect
-`[awg-watchdog] three failed checks; cycling wg0` followed by
-`tunnel recovered`. Confirm both proxies work and the container has not restarted.
-The Docker healthcheck independently checks HTTP egress via ifconfig.co every
-five minutes (with a shorter startup interval). The watchdog does not make
-HTTP requests. A stale handshake combined with blocked ICMP can cause a false
-recovery attempt; a fresh handshake alone does not prove internet egress. If recovery fails, inspect the link, routes and
-`iptables -S OUTPUT` before restarting the stack.
+Check both proxy URLs in Usage (use socks5h). Confirm the expected VPN IP
+and inspect `docker exec amneziawg iptables -S AWG_EGRESS`.
+Run `sh tests/fail-closed.sh` to suspend the watchdog temporarily, remove
+the VPN route, check that direct and proxied HTTP attempts fail, then
+restore the route and resume the watchdog. The test restores the route
+on exit; do not run it during important network work. For a stronger
+independent check, capture eth0 in the VPN namespace using host tcpdump;
+only marked VPN transport and proxy replies should leave the namespace.
+Repeat with a real sleep/resume, check both proxies and their VPN IP
+after recovery, and verify that container restart counts have not increased.
+Also test cold startup and Docker daemon restart. Do not rely on this
+implementation until the tests pass on your Docker/firewall backend.
 
 ## Stopping the Services
 
