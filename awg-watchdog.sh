@@ -4,7 +4,15 @@ set -u
 
 log() { echo "[awg-watchdog] $*"; }
 route_ok() { ip -4 route get 1.1.1.1 | grep -q ' dev wg0 '; }
-healthy() { route_ok && wget -q -T 8 -O /dev/null http://ifconfig.co; }
+fresh_handshake() {
+    now=$(date +%s)
+    awg show wg0 latest-handshakes | awk -v now="$now" '
+        $2 > 0 && now >= $2 && now - $2 <= 180 { fresh=1 }
+        END { exit !fresh }
+    '
+}
+probe() { route_ok && ping -I wg0 -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; }
+healthy() { route_ok && (fresh_handshake || probe); }
 guard() { iptables "$1" OUTPUT ! -o wg0 -m addrtype ! --dst-type LOCAL -m comment --comment awg-watchdog-recovery -j REJECT; }
 recover() {
     # Block non-tunnel IPv4 output during the link transition.
@@ -27,7 +35,7 @@ while :; do
             log "three failed checks; cycling wg0"
             if recover; then
                 sleep 30
-                if healthy; then log "tunnel recovered"; else log "tunnel still unhealthy"; fi
+                if probe; then log "tunnel recovered"; else log "tunnel still unhealthy"; fi
             else
                 log "recovery failed; check link, route and firewall guard"
             fi
