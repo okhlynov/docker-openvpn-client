@@ -19,6 +19,7 @@ services:
       - USE_COREDNS=false
     volumes:
       - ./local:/config
+      - ./awg-watchdog.sh:/custom-services.d/awg-watchdog:ro
     ports:
       - "127.0.0.1:3128:3128"
       - "127.0.0.1:1080:1080"
@@ -27,7 +28,7 @@ services:
       - 8.8.8.8
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -T 8 -O /dev/null http://ifconfig.co || exit 1"]
+      test: ["CMD-SHELL", "ip -4 route get 1.1.1.1 | grep -q ' dev wg0 ' && wget -q -T 8 -O /dev/null http://ifconfig.co"]
       interval: 30s
       timeout: 10s
       retries: 3

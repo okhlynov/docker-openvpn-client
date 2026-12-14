@@ -127,6 +127,31 @@ On Docker 29, also check the firewall backend if published ports behave differen
 docker info --format '{{.FirewallBackend}}'
 ```
 
+## Automatic tunnel recovery
+
+The AmneziaWG container runs a supervised watchdog separately from the Docker
+healthcheck. After three failed checks (30-second intervals), it cycles wg0
+down/up without restarting the container or proxies. It checks recovery after
+30 seconds and waits at least 60 seconds before further checks. A temporary
+IPv4 OUTPUT firewall guard blocks non-tunnel output during the link transition;
+if the route cannot be restored, the guard remains in place. IPv6 is disabled
+by the existing Compose configuration. This guard is not a general VPN kill switch.
+
+To test after updating the checkout:
+
+```sh
+docker compose down
+docker compose up -d --build
+docker compose logs -f awg-client
+```
+
+Check normal proxy operation, then reproduce the sleep/resume failure. Expect
+`[awg-watchdog] three failed checks; cycling wg0` followed by
+`tunnel recovered`. Confirm both proxies work and the container has not restarted.
+A failed external probe can also trigger recovery; the existing ifconfig.co
+dependency is retained. If recovery fails, inspect the link, routes and
+`iptables -S OUTPUT` before restarting the stack.
+
 ## Stopping the Services
 
 ```sh
