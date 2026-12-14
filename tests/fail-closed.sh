@@ -8,7 +8,11 @@ table=$((mark))
 pid=$(docker exec "$c" cat /run/awg-watchdog.pid)
 docker exec "$c" iptables -C OUTPUT -j AWG_EGRESS
 docker exec "$c" ip -4 route get 1.1.1.1 | grep -q ' dev wg0 '
-# Ensure both proxies work before deliberately breaking the route.
+# Ensure the same numeric HTTPS target works before breaking the route.
+docker exec "$c" curl --noproxy '*' -ksS -m 10 -o /dev/null https://1.1.1.1/
+curl --noproxy '' -ksS -m 10 -o /dev/null -x http://127.0.0.1:3128 https://1.1.1.1/
+curl --noproxy '' -ksS -m 10 -o /dev/null --socks5-hostname 127.0.0.1:1080 https://1.1.1.1/
+# Check DNS and egress by name too.
 curl --noproxy '' -fsS -m 10 -x http://127.0.0.1:3128 https://ifconfig.co
 curl --noproxy '' -fsS -m 10 --socks5-hostname 127.0.0.1:1080 https://ifconfig.co
 cleanup() {
@@ -29,9 +33,11 @@ fi
 blocked() {
     if "$@"; then echo "ERROR: request succeeded without VPN route" >&2; exit 1; fi
 }
-blocked docker exec "$c" curl --noproxy '*' -fsS -m 5 http://1.1.1.1/
-blocked curl --noproxy '' -fsS -m 5 -x http://127.0.0.1:3128 http://1.1.1.1/
-blocked curl --noproxy '' -fsS -m 5 --socks5-hostname 127.0.0.1:1080 http://1.1.1.1/
+blocked docker exec "$c" curl --noproxy '*' -ksS -m 5 https://1.1.1.1/
+blocked curl --noproxy '' -ksS -m 5 -x http://127.0.0.1:3128 https://1.1.1.1/
+blocked curl --noproxy '' -ksS -m 5 --socks5-hostname 127.0.0.1:1080 https://1.1.1.1/
+blocked docker exec "$c" timeout 5 nslookup example.com 1.1.1.1
+blocked docker exec "$c" timeout 5 nslookup example.com 127.0.0.11
 echo "Guard counters (verify rejected packets):"
 docker exec "$c" iptables -nvL AWG_EGRESS
 echo "PASS: requests failed with route removed; independent packet capture recommended"

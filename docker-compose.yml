@@ -20,7 +20,7 @@ services:
       - USE_COREDNS=false
     volumes:
       - ./local:/config
-      - ./awg-watchdog.sh:/custom-services.d/awg-watchdog:ro
+      - ./awg-watchdog.sh:/usr/local/bin/awg-watchdog.sh:ro
       - ./awg-entrypoint.sh:/usr/local/bin/awg-entrypoint.sh:ro
     ports:
       - "127.0.0.1:3128:3128"

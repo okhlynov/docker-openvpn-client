@@ -161,19 +161,22 @@ proxies start:
 
 ```sh
 docker compose down
-docker compose up -d --build
+docker compose up -d
 docker compose logs -f awg-client
 ```
 
 Check both proxy URLs in Usage (use socks5h). Confirm the expected VPN IP
 and inspect `docker exec amneziawg iptables -S AWG_EGRESS`.
 Run `sh tests/fail-closed.sh` to suspend the watchdog temporarily, remove
-the VPN route, check that direct and proxied HTTP attempts fail, then
+the VPN route, check that direct and proxied HTTPS attempts and DNS queries fail, then
 restore the route and resume the watchdog. The test restores the route
 on exit; do not run it during important network work. For a stronger
 independent check, capture eth0 in the VPN namespace using host tcpdump;
 only marked VPN transport and proxy replies should leave the namespace.
-Repeat with a real sleep/resume, check both proxies and their VPN IP
+The numeric HTTPS test uses curl -k for transport verification only. To test
+automatic route repair independently, leave the watchdog running, delete the
+VPN default route again and check for the 'VPN route restored' log message
+within the next check cycle. Repeat with a real sleep/resume, check both proxies and their VPN IP
 after recovery, and verify that container restart counts have not increased.
 Also test cold startup and Docker daemon restart. Do not rely on this
 implementation until the tests pass on your Docker/firewall backend.

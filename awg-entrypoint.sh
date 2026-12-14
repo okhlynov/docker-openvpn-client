@@ -38,4 +38,10 @@ EOF
 # No forwarded traffic is needed by these application proxies.
 iptables -w -P FORWARD DROP
 echo "[awg-guard] permanent egress guard installed"
+# Copy rather than bind-mount into custom-services.d: LinuxServer requires
+# root-owned executable service files, including on non-root host checkouts.
+mkdir -p /custom-services.d
+cp /usr/local/bin/awg-watchdog.sh /custom-services.d/awg-watchdog
+chown root:root /custom-services.d/awg-watchdog
+chmod 755 /custom-services.d/awg-watchdog
 exec /init "$@"
