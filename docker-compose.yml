@@ -29,10 +29,11 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "ip -4 route get 1.1.1.1 | grep -q ' dev wg0 ' && wget -q -T 8 -O /dev/null http://ifconfig.co"]
-      interval: 30s
+      interval: 5m
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 30s
+      start_interval: 10s
 
   squid:
     image: squid:1.0
