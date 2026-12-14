@@ -130,7 +130,9 @@ docker info --format '{{.FirewallBackend}}'
 ## Automatic tunnel recovery
 
 The AmneziaWG container runs a supervised watchdog separately from the Docker
-healthcheck. After three failed checks (30-second intervals), it cycles wg0
+healthcheck. Every 30 seconds it checks the route and latest handshake locally.
+If no handshake is newer than 180 seconds, it probes 1.1.1.1 via wg0 using
+one ICMP echo request. After three consecutive failed checks, it cycles wg0
 down/up without restarting the container or proxies. It checks recovery after
 30 seconds and waits at least 60 seconds before further checks. A temporary
 IPv4 OUTPUT firewall guard blocks non-tunnel output during the link transition;
@@ -148,8 +150,10 @@ docker compose logs -f awg-client
 Check normal proxy operation, then reproduce the sleep/resume failure. Expect
 `[awg-watchdog] three failed checks; cycling wg0` followed by
 `tunnel recovered`. Confirm both proxies work and the container has not restarted.
-A failed external probe can also trigger recovery; the existing ifconfig.co
-dependency is retained. If recovery fails, inspect the link, routes and
+The Docker healthcheck independently checks HTTP egress via ifconfig.co every
+five minutes (with a shorter startup interval). The watchdog does not make
+HTTP requests. A stale handshake combined with blocked ICMP can cause a false
+recovery attempt; a fresh handshake alone does not prove internet egress. If recovery fails, inspect the link, routes and
 `iptables -S OUTPUT` before restarting the stack.
 
 ## Stopping the Services
